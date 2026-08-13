@@ -1,0 +1,8 @@
+{
+  "name": "git-filter-repo-pep668-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "git-filter-repo": "file:./git-filter-repo.tgz"
+  }
+}

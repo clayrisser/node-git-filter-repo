@@ -1,42 +1,19 @@
 # nodejs
 *.log
-*.pid
-*.pid.lock
-*.seed
 *.tgz
-.cache
 .env
-.eslintcache
-.grunt
-.lock-wscript
-.next
-.node_repl_history
 .npm
-.nuxt
-.nyc_output
-.serverless
-.vuepress/dist
-.yarn-integrity
-bower_components
-build/Release
-coverage
-jspm_packages/
-lib-cov
-logs
 node_modules/
-npm-debug.log*
-pids
-typings/
-yarn-debug.log*
-yarn-error.log*
 
 # application
-.tern-port
+/coverage
 /lib
+.make/
 package-lock.json
-/dist
-/es
-yarn.lock
 tsconfig.tsbuildinfo
-pnpm-lock.yaml
-/scripts/__pycache__
+yarn.lock
+scripts/__pycache__/
+.tmp/
+
+# e2e artifacts
+/dist

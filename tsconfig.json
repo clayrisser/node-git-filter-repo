@@ -1,25 +1,18 @@
 {
   "compilerOptions": {
-    "allowJs": true,
-    "allowSyntheticDefaultImports": true,
-    "baseUrl": ".",
     "declaration": true,
-    "emitDecoratorMetadata": true,
     "esModuleInterop": true,
-    "experimentalDecorators": true,
-    "incremental": false,
-    "lib": ["esnext"],
+    "forceConsistentCasingInFileNames": true,
+    "lib": ["es2023"],
     "module": "commonjs",
     "moduleResolution": "node",
-    "noImplicitAny": false,
     "outDir": "lib",
     "resolveJsonModule": true,
+    "skipLibCheck": true,
     "sourceMap": true,
     "strict": true,
-    "target": "es6",
-    "paths": {
-      "~tests/*": ["tests/*"]
-    }
+    "target": "es2022",
+    "types": ["node"]
   },
-  "exclude": ["node_modules", "lib"]
+  "include": ["src", "tests"]
 }

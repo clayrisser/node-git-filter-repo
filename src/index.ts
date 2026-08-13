@@ -1,5 +1,5 @@
 /**
- * Copyright 2021 Silicon Hills LLC
+ * Copyright 2021-2026 Silicon Hills LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,20 +14,19 @@
  * limitations under the License.
  */
 
-import Git from './git';
-import GitDate from './gitDate';
-import GitFilterRepo from './gitFilterRepo';
-import Pip from './pip';
-import Socket from './socket';
+import Git from "./git";
+import GitDate from "./gitDate";
+import GitFilterRepo from "./gitFilterRepo";
+import Socket from "./socket";
 
 export const gitDate = new GitDate();
 
-export { Git, Pip, Socket, GitDate };
+export { Git, Socket, GitDate, GitFilterRepo };
 
-export * from './gitFilterRepo';
-export * from './git';
-export * from './pip';
-export * from './socket';
-export * from './types';
+export * from "./gitFilterRepo";
+export * from "./git";
+export * from "./python";
+export * from "./socket";
+export * from "./types";
 
 export default GitFilterRepo;

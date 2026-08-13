@@ -1,5 +1,5 @@
 /**
- * Copyright 2021 Silicon Hills LLC
+ * Copyright 2021-2026 Silicon Hills LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -14,127 +14,168 @@
  * limitations under the License.
  */
 
-import path from 'path';
-import { createServer, Socket as NetSocket, Server } from 'net';
-import { v4 as uuidv4 } from 'uuid';
-import os from 'os';
-import { HashMap } from './types';
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createServer, Socket as NetSocket, Server } from "node:net";
+import { randomUUID } from "node:crypto";
+import { HashMap } from "./types";
 
-const tmpPath = os.tmpdir();
+const delimiter = "\r\n";
 
 export default class Socket {
-  path: string;
+  /** Directory holding the socket. Created 0700 and removed on close. */
+  readonly dir: string;
+
+  readonly path: string;
 
   server?: Server;
 
-  chunks: HashMap<string[]> = {};
+  private clients = new Set<Client>();
 
+  private buffers = new WeakMap<Client, string>();
+
+  private cleanup = () => {
+    this.closeSync();
+  };
+
+  /**
+   * The socket lives in a per-run directory created with `mkdtemp`, which is
+   * mode 0700. A predictable `$TMPDIR/<name>.sock` let any local user connect
+   * and drive the command handlers; the 0700 parent directory is the real
+   * boundary, since another user cannot traverse into it to reach the socket
+   * at all. The 0600 mode on the socket itself is defence in depth for
+   * platforms that enforce socket permissions.
+   */
   constructor(
-    public name = 'captain_hook',
-    protected commands: HashMap<(...args: any[]) => any> = {}
+    protected commands: HashMap<(...args: any[]) => any> = {},
+    name = "git-filter-repo",
   ) {
-    this.path = path.resolve(tmpPath, `${this.name}.sock`);
+    this.dir = fs.mkdtempSync(path.join(os.tmpdir(), `${name}-`));
+    this.path = path.join(this.dir, "hook.sock");
+    if (Buffer.byteLength(this.path) >= 104) {
+      throw new Error(`socket path ${this.path} exceeds the platform sun_path limit`);
+    }
   }
 
   async handleCommand(commandName: string, data: any) {
     const command = this.commands[commandName];
     let result = command;
-    if (typeof command === 'function') {
+    if (typeof command === "function") {
       result = await command(...(Array.isArray(data) ? data : [data]));
     }
-    if (typeof result === 'undefined') return null;
+    if (typeof result === "undefined") return null;
     return result;
   }
 
+  /**
+   * Frames are delimited by CRLF. A single 'data' event can carry a partial
+   * frame, several frames, or a frame plus the head of the next one, so the
+   * tail is carried over instead of assuming one event is one message.
+   */
   async handleData(chunk: string, client: Client) {
-    let chunks = this.chunks[client.id];
-    if (!chunks) {
-      chunks = [];
-      this.chunks[client.id] = chunks;
-    }
-    if (chunk.match(/\r\n$/)) {
-      chunks.push(chunk.slice(0, chunk.length - 2));
-      const data = this.parseChunks<HashMap>(chunks);
-      if (typeof data === 'string') {
-        const err = new Error(`'${data}' is invalid`);
-        client.write(
-          `${JSON.stringify({ err: { message: err.message } })}\r\n`
-        );
-        throw err;
-      }
-      let results = (
-        await Promise.all(
-          Object.entries(data).map<Promise<[string, any]>>(
-            async ([command, data]: [string, any]) => {
-              return [command, await this.handleCommand(command, data)];
-            }
-          )
-        )
-      ).reduce((result: HashMap, [command, data]: [string, any]) => {
-        result[command] = data;
-        return result;
-      }, {});
-      const resultsKeys = Object.keys(results);
-      if (resultsKeys.length === 1) results = results[resultsKeys[0]];
-      client.write(`${JSON.stringify(results)}\r\n`);
-    } else {
-      chunks.push(chunk);
+    const pending = `${this.buffers.get(client) || ""}${chunk}`;
+    const frames = pending.split(delimiter);
+    this.buffers.set(client, frames.pop() as string);
+    for (const frame of frames) {
+      if (!frame.length) continue;
+      // Sequential on purpose: filter-repo expects one reply per request in
+      // the order it sent them.
+      // oxlint-disable-next-line no-await-in-loop
+      await this.handleFrame(frame, client);
     }
   }
 
-  parseChunks<T = any>(chunks: string | string[]): T {
-    const data = Array.isArray(chunks) ? chunks.join('') : chunks.toString();
+  private async handleFrame(frame: string, client: Client) {
+    const data = this.parseFrame<HashMap>(frame);
+    if (typeof data === "string") {
+      const err = new Error(`'${data}' is invalid`);
+      client.write(`${JSON.stringify({ err: { message: err.message } })}${delimiter}`);
+      throw err;
+    }
+    let results = (
+      await Promise.all(
+        Object.entries(data).map<Promise<[string, any]>>(
+          async ([command, commandData]: [string, any]) => [
+            command,
+            await this.handleCommand(command, commandData),
+          ],
+        ),
+      )
+    ).reduce((result: HashMap, [command, commandData]: [string, any]) => {
+      result[command] = commandData;
+      return result;
+    }, {});
+    const resultsKeys = Object.keys(results);
+    if (resultsKeys.length === 1) results = results[resultsKeys[0]];
+    client.write(`${JSON.stringify(results)}${delimiter}`);
+  }
+
+  parseFrame<T = any>(frame: string): T {
     try {
-      return JSON.parse(data);
-    } catch (err) {
-      return data as unknown as T;
+      return JSON.parse(frame);
+    } catch {
+      return frame as unknown as T;
     }
-  }
-
-  handleCleanup() {
-    this.close();
   }
 
   async connect() {
-    process.on('exit', this.handleCleanup.bind(this));
-    process.on('SIGINT', this.handleCleanup.bind(this));
-    process.on('SIGUSR1', this.handleCleanup.bind(this));
-    process.on('SIGUSR2', this.handleCleanup.bind(this));
-    process.on('uncaughtException', this.handleCleanup.bind(this));
+    process.on("exit", this.cleanup);
+    process.on("SIGINT", this.cleanup);
+    process.on("SIGTERM", this.cleanup);
     this.server = await new Promise<Server>((resolve, reject) => {
-      try {
-        const server = createServer((socket: NetSocket) => {
-          const client = socket as Client;
-          client.id = uuidv4();
-          client.setEncoding('utf8');
-          client.on('data', (chunk: string) => this.handleData(chunk, client));
+      const server = createServer((socket: NetSocket) => {
+        const client = socket as Client;
+        client.id = randomUUID();
+        client.setEncoding("utf8");
+        this.clients.add(client);
+        client.on("data", (chunk: string) => {
+          this.handleData(chunk, client).catch((err: Error) => client.destroy(err));
         });
-        server.on('listening', () => resolve(server));
-        server.listen(this.path);
-      } catch (err) {
-        reject(err);
-      }
+        client.on("close", () => {
+          this.clients.delete(client);
+          this.buffers.delete(client);
+        });
+        client.on("error", () => client.destroy());
+      });
+      server.once("error", reject);
+      server.once("listening", () => {
+        try {
+          fs.chmodSync(this.path, 0o600);
+        } catch (err) {
+          return reject(err);
+        }
+        return resolve(server);
+      });
+      server.listen(this.path);
     });
   }
 
   async close() {
-    if (!this.server) return;
-    await new Promise((resolve, reject) => {
-      if (!this.server) return resolve(null);
-      try {
-        process.removeListener('exit', this.handleCleanup.bind(this));
-        process.removeListener('SIGINT', this.handleCleanup.bind(this));
-        process.removeListener('SIGUSR1', this.handleCleanup.bind(this));
-        process.removeListener('SIGUSR2', this.handleCleanup.bind(this));
-        process.removeListener(
-          'uncaughtException',
-          this.handleCleanup.bind(this)
-        );
-        return this.server.close(() => resolve(null));
-      } catch (err) {
-        return reject(err);
-      }
-    });
+    this.removeCleanupListeners();
+    const server = this.server;
+    this.server = undefined;
+    for (const client of this.clients) client.destroy();
+    this.clients.clear();
+    if (server) {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    fs.rmSync(this.dir, { recursive: true, force: true });
+  }
+
+  private closeSync() {
+    this.removeCleanupListeners();
+    for (const client of this.clients) client.destroy();
+    this.clients.clear();
+    this.server?.close();
+    this.server = undefined;
+    fs.rmSync(this.dir, { recursive: true, force: true });
+  }
+
+  private removeCleanupListeners() {
+    process.removeListener("exit", this.cleanup);
+    process.removeListener("SIGINT", this.cleanup);
+    process.removeListener("SIGTERM", this.cleanup);
   }
 }
 
