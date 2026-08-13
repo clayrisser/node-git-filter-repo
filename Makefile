@@ -1,198 +1,85 @@
-include silicon.mk
+.POSIX:
+export ROOTDIR ?= $(eval ROOTDIR := $(shell git rev-parse --show-toplevel))$(ROOTDIR)
+include $(ROOTDIR)/make.mk
 
-BABEL := node_modules/.bin/babel
-BABEL_NODE := node_modules/.bin/babel-node
-CLOC := cloc
-CSPELL := node_modules/.bin/cspell
-ESLINT := node_modules/.bin/eslint
-JEST := node_modules/.bin/jest
-LOCKFILE_LINT := node_modules/.bin/lockfile-lint
-MAJESTIC := node_modules/.bin/majestic
-PRETTIER := node_modules/.bin/prettier
-TSC := node_modules/.bin/tsc
-WEBPACK := node_modules/.bin/webpack
-COLLECT_COVERAGE_FROM := ["src/**/*.{js,jsx,ts,tsx}"]
+.DEFAULT_GOAL := build
 
-BUILD_DEPS := $(patsubst src/%.ts,lib/%.d.ts,$(shell find src -name '*.ts' -not -name '*.d.ts')) \
-	$(patsubst src/%.tsx,lib/%.d.ts,$(shell find src -name '*.tsx'))
-BUILD_TARGET := $(BUILD_DEPS) lib
+ASDF_VERSION ?= v0.18.0
 
-FORMAT_DEPS := $(patsubst %,$(DONE)/_format/%,$(shell $(GIT) ls-files 2>$(NULL) | grep -E "\.((json)|(ya?ml)|(md)|([jt]sx?))$$"))
-FORMAT_TARGET := $(FORMAT_DEPS) $(DONE)/format
+.PHONY: prepare prepare/asdf prepare/cloc
+prepare: sudo
+	@command -v asdf >/dev/null 2>&1 || $(MAKE) prepare/asdf
+	@command -v cloc >/dev/null 2>&1 || $(MAKE) prepare/cloc
+	@awk '!/^#/ && NF {print $$1}' .tool-versions | \
+		while read t; do asdf plugin add "$$t" 2>/dev/null || true; done
+	@rcfile=$$(mktemp); \
+		{ asdf install 2>&1; echo $$? >$$rcfile; } | grep --line-buffered -v 'is already installed' || true; \
+		rc=$$(cat $$rcfile); rm -f $$rcfile; exit $$rc
+	@$(PNPM) install
+prepare/asdf:
+	@command -v brew >/dev/null 2>&1 && brew install asdf || { \
+		o=$$(uname | tr A-Z a-z); a=$$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/'); \
+		curl -fsSL "https://github.com/asdf-vm/asdf/releases/download/$(ASDF_VERSION)/asdf-$(ASDF_VERSION)-$$o-$$a.tar.gz" \
+			| $(SUDO) tar -xz -C /usr/local/bin asdf; \
+	}
+prepare/cloc:
+	@$(PKG_INSTALL) cloc
 
-LINT_DEPS := $(patsubst %,$(DONE)/_lint/%,$(shell $(GIT) ls-files 2>$(NULL) | grep -E "\.([jt]sx?)$$"))
-LINT_TARGET := $(LINT_DEPS) $(DONE)/lint
+# python3 is checked by running it, not just by resolving it: an asdf shim for
+# an uninstalled version is on PATH and exits non-zero, which `command -v`
+# happily reports as present.
+.PHONY: configure
+configure:
+	@for cmd in $(PNPM) $(GIT); do \
+		command -v $$cmd >/dev/null 2>&1 || { echo "$$cmd is missing, run \`make prepare\`"; exit 1; }; \
+	done
+	@python3 -c 'import sys; sys.exit(sys.version_info < (3, 6))' >/dev/null 2>&1 || \
+		{ echo "python3 >= 3.6 is missing, run \`make prepare\`"; exit 1; }
 
-SPELLCHECK_DEPS := $(patsubst %,$(DONE)/_spellcheck/%,$(shell $(GIT) ls-files 2>$(NULL) | $(GIT) ls-files | grep -E "\.(md)|(py)$$"))
-SPELLCHECK_TARGET := $(SPELLCHECK_DEPS) $(DONE)/spellcheck
+.PHONY: deps ~deps
+~deps: node_modules/.modules.yaml
+node_modules/.modules.yaml: pnpm-lock.yaml package.json
+	@$(MAKE) deps
+deps: FORCE
+	@$(PNPM) install
 
-TEST_DEPS := $(patsubst %,$(DONE)/_test/%,$(shell $(GIT) ls-files 2>$(NULL) | grep -E "\.([jt]sx?)$$"))
-TEST_TARGET := $(TEST_DEPS) $(DONE)/test
+.PHONY: build
+build: configure ~deps
+	@$(PNPM) build
 
-.PHONY: all
-all: build
+.PHONY: test test/unit test/integration
+test: test/unit test/integration
+test/unit: configure ~deps
+	@$(PNPM) run test/unit
+test/integration: configure ~deps build
+	@$(PNPM) run test/integration
 
-.PHONY: install +install _install ~install
-install: _install ~install
-~install: $(DONE)/install
-+install: _install $(DONE)/install
-_install:
-	-@rm -rf $(DONE)/install $(NOFAIL)
-$(DONE)/install: package.json
-	@$(NPM) install
-	@$(call done,install)
+# The e2e suite proves a clean container install works where the old
+# `pip install --user` path died on PEP 668. It builds images, so it is
+# deliberately excluded from `test`.
+.PHONY: test/e2e
+test/e2e: configure ~deps
+	@cd tests/e2e && export PROJECT_ROOT=$(ROOTDIR) && \
+		trap './teardown.sh' EXIT INT TERM; \
+		./setup.sh && $(BATS) .
 
-.PHONY: prepare
-prepare:
-	@
+.PHONY: format
+format: configure ~deps
+	@$(PNPM) format
 
-.PHONY: upgrade
-upgrade:
-	@$(NPM) upgrade --latest
-
-.PHONY: inc
-inc:
-	@npm version patch --git=false $(NOFAIL)
-
-.PHONY: format +format _format ~format
-format: _format ~format
-~format: ~install $(FORMAT_TARGET)
-+format: _format $(FORMAT_TARGET)
-_format:
-	-@rm -rf $(DONE)/_format $(NOFAIL)
-$(DONE)/format:
-	@for i in $$($(call get_deps,format)); do echo $$i | \
-		grep -E "\.[jt]sx?$$"; done | xargs $(ESLINT) --fix >/dev/null ||true
-	@$(PRETTIER) --write $(shell $(call get_deps,format))
-	@$(call reset_deps,format)
-	@$(call done,format)
-$(DONE)/_format/%: %
-	-@rm $(DONE)/format $(NOFAIL)
-	@$(call add_dep,format,$<)
-	@$(call add_cache,$@)
-
-.PHONY: spellcheck +spellcheck _spellcheck ~spellcheck
-spellcheck: _spellcheck ~spellcheck
-~spellcheck: ~format $(SPELLCHECK_TARGET)
-+spellcheck: _spellcheck $(SPELLCHECK_TARGET)
-_spellcheck:
-	-@rm -rf $(DONE)/_spellcheck $(NOFAIL)
-$(DONE)/spellcheck:
-	-@$(CSPELL) --config .cspellrc $(shell $(call get_deps,spellcheck))
-	@$(call reset_deps,spellcheck)
-	@$(call done,spellcheck)
-$(DONE)/_spellcheck/%: %
-	-@rm $(DONE)/spellcheck $(NOFAIL)
-	@$(call add_dep,spellcheck,$<)
-	@$(call add_cache,$@)
-
-.PHONY: lint +lint _lint ~lint
-lint: _lint ~lint
-~lint: ~spellcheck $(LINT_TARGET)
-+lint: _lint $(LINT_TARGET)
-_lint:
-	-@rm -rf $(DONE)/_lint $(NOFAIL)
-$(DONE)/lint:
-#	-@$(LOCKFILE_LINT) --type npm --path package-lock.json --validate-https
-	-@$(ESLINT) -f json -o node_modules/.tmp/eslintReport.json $(shell $(call get_deps,lint)) $(NOFAIL)
-	-@$(ESLINT) $(shell $(call get_deps,lint))
-	@$(call reset_deps,lint)
-	@$(call done,lint)
-$(DONE)/_lint/%: %
-	-@rm $(DONE)/lint $(NOFAIL)
-	@$(call add_dep,lint,$<)
-	@$(call add_cache,$@)
-
-.PHONY: test +test _test ~test
-test: _test ~test
-~test: ~lint $(TEST_TARGET)
-+test: _test $(TEST_TARGET)
-_test:
-	-@rm -rf $(DONE)/_test $(NOFAIL)
-$(DONE)/test:
-	-@python scripts/test.py
-	-@$(JEST) --json --outputFile=node_modules/.tmp/jestTestResults.json --coverage \
-		--coverageDirectory=node_modules/.tmp/coverage --testResultsProcessor=jest-sonar-reporter \
-		--collectCoverageFrom='$(COLLECT_COVERAGE_FROM)' --findRelatedTests $(shell $(call get_deps,test))
-	@$(call reset_deps,test)
-	@$(call done,test)
-$(DONE)/_test/%: %
-	-@rm $(DONE)/test $(NOFAIL)
-	@$(call add_dep,test,$<)
-	@$(call add_cache,$@)
-
-.PHONY: build +build _build ~build
-build: _build ~build
-~build: ~test $(BUILD_TARGET)
-+build: _build $(BUILD_TARGET)
-_build:
-	-@rm -rf es lib $(NOFAIL)
-lib:
-	@$(WEBPACK)
-	@$(BABEL) --env-name umd src -d lib --extensions '.js,.jsx,.ts,.tsx' --source-maps
-	@$(BABEL) --env-name esm src -d es --extensions '.js,.jsx,.ts,.tsx' --source-maps
-	@$(TSC) -p tsconfig.app.json -d --emitDeclarationOnly
-
-.PHONY: publish +publish
-publish: build
-	@$(MAKE) -s +publish
-+publish:
-	@$(NPM) publish
-
-.PHONY: pack +pack
-pack: build
-	@$(MAKE) -s +pack
-+pack:
-	@$(NPM) pack
-
-.PHONY: coverage
-coverage: ~lint
-	@$(MAKE) -s +coverage
-+coverage:
-	@$(JEST) --coverage --collectCoverageFrom='$(COLLECT_COVERAGE_FROM)' $(ARGS)
-
-.PHONY: test-ui
-test-ui: ~lint
-	@$(MAKE) -s +test-ui
-+test-ui:
-	@$(MAJESTIC) $(ARGS)
-
-.PHONY: test-watch
-test-watch: ~lint
-	@$(MAKE) -s +test-watch
-+test-watch:
-	@$(JEST) --watch $(ARGS)
-
-.PHONY: start +start
-start: ~format
-	@$(MAKE) -s +start
-+start: +build
-	@$(BABEL_NODE) --extensions '.ts,.tsx' src/bin $(ARGS)
-
-.PHONY: clean
-clean:
-	-@$(JEST) --clearCache $(NOFAIL)
-	-@$(GIT) clean -fXd \
-		-e $(BANG)/node_modules \
-		-e $(BANG)/node_modules/**/* \
-		-e $(BANG)/package-lock.json \
-		-e $(BANG)/pnpm-lock.yaml \
-		-e $(BANG)/yarn.lock $(NOFAIL)
-	-@rm -rf node_modules/.cache $(NOFAIL)
-	-@rm -rf node_modules/.make $(NOFAIL)
-	-@rm -rf node_modules/.tmp $(NOFAIL)
-
-.PHONY: purge
-purge: clean
-	-@$(GIT) clean -fXd
+.PHONY: lint
+lint: configure ~deps
+	@$(PNPM) lint
 
 .PHONY: count
 count:
 	@$(CLOC) $(shell $(GIT) ls-files)
 
-.PHONY: report
-report: spellcheck lint test
-	@
+.PHONY: clean
+clean:
+	@rm -rf lib coverage
+	@rm -rf $(MAKEDIR)
 
-%:
-	@
+.PHONY: purge
+purge: clean
+	@$(GIT) clean -fxd

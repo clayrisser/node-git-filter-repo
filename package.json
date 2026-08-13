@@ -1,16 +1,17 @@
 {
   "name": "git-filter-repo",
-  "version": "0.0.30",
+  "version": "1.0.0",
   "description": "node bindings to the git-filter-repo python api",
   "keywords": [
+    "filter-repo",
     "git",
-    "filter",
-    "repo"
+    "git-filter-repo",
+    "history",
+    "rewrite"
   ],
-  "homepage": "https://github.com/silicon-hills/externaldb-operator",
+  "homepage": "https://gitlab.com/bitspur/misc/node-git-filter-repo",
   "bugs": {
-    "url": "https://github.com/silicon-hills/externaldb-operator/issues",
-    "email": "hello@nuevesolutions.org"
+    "url": "https://gitlab.com/bitspur/misc/node-git-filter-repo/-/issues"
   },
   "license": "Apache-2.0",
   "author": {
@@ -21,112 +22,41 @@
   "contributors": [
     "Jam Risser <jam@codejam.ninja> (https://codejam.ninja)"
   ],
-  "files": [
-    "dist",
-    "es",
-    "lib",
-    "scripts"
-  ],
-  "main": "lib/index.js",
-  "module": "es/index.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/silicon-hills/node-git-filter-repo"
+    "url": "git+https://gitlab.com/bitspur/misc/node-git-filter-repo.git"
+  },
+  "files": [
+    "lib",
+    "scripts",
+    "vendor"
+  ],
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "make -s build",
-    "clean": "make -s clean",
-    "coverage": "make -s coverage",
-    "format": "make -s format",
-    "inc": "make -s inc",
-    "lint": "make -s lint",
-    "make": "make",
-    "prepare": "make -s prepare",
-    "purge": "make -s purge",
-    "report": "make -s report",
-    "spellcheck": "make -s spellcheck",
-    "start": "make -s start",
-    "test": "make -s test",
-    "test:ui": "make test-ui",
-    "test:watch": "make -s test-watch"
-  },
-  "dependencies": {
-    "@babel/runtime": "^7.14.8",
-    "core-js": "^3.16.0",
-    "execa": "^5.1.1",
-    "hash-wasm": "^4.9.0",
-    "kiss-date": "^0.0.5",
-    "regenerator-runtime": "^0.13.9",
-    "uuid": "^8.3.2"
+    "build": "tsc -p tsconfig.build.json",
+    "format": "oxfmt .",
+    "lint": "oxlint && oxfmt --check . && tsc -p tsconfig.json --noEmit",
+    "test/integration": "vitest run --dir tests/integration --coverage --coverage.reporter=text --coverage.reporter=lcov",
+    "test/unit": "vitest run --dir tests/unit --coverage --coverage.reporter=text --coverage.reporter=lcov"
   },
   "devDependencies": {
-    "@babel/cli": "^7.14.8",
-    "@babel/core": "^7.14.8",
-    "@babel/node": "^7.14.9",
-    "@babel/plugin-proposal-class-properties": "^7.14.5",
-    "@babel/plugin-proposal-decorators": "^7.14.5",
-    "@babel/plugin-proposal-optional-chaining": "^7.14.5",
-    "@babel/plugin-proposal-private-methods": "^7.14.5",
-    "@babel/plugin-transform-runtime": "^7.14.5",
-    "@babel/preset-env": "^7.14.9",
-    "@babel/preset-typescript": "^7.14.5",
-    "@oclif/dev-cli": "^1.26.0",
-    "@types/jest": "^26.0.24",
-    "@types/node": "^16.4.12",
-    "@types/uuid": "^8.3.1",
-    "@typescript-eslint/eslint-plugin": "^4.29.0",
-    "@typescript-eslint/parser": "^4.29.0",
-    "babel-loader": "^8.2.2",
-    "babel-plugin-inline-import": "^3.0.0",
-    "babel-plugin-macros": "^3.1.0",
-    "babel-plugin-module-resolver": "^4.1.0",
-    "babel-plugin-transform-typescript-metadata": "^0.3.2",
-    "cspell": "^5.6.6",
-    "eslint": "^7.32.0",
-    "eslint-config-airbnb-typescript": "^12.3.1",
-    "eslint-config-prettier": "^8.3.0",
-    "eslint-plugin-import": "^2.23.4",
-    "eslint-plugin-spellcheck": "^0.0.19",
-    "jest": "^27.0.6",
-    "jest-sonar-reporter": "^2.0.0",
-    "lockfile-lint": "^4.6.2",
-    "majestic": "^1.8.1",
-    "prettier": "^2.3.2",
-    "typescript": "^4.3.5",
-    "webpack": "^5.48.0",
-    "webpack-cli": "^4.7.2"
+    "@types/node": "^26.2.0",
+    "@vitest/coverage-v8": "^4.1.10",
+    "oxfmt": "^0.63.0",
+    "oxlint": "^1.78.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
   },
   "engines": {
-    "node": ">=6.0.0"
+    "node": ">=18.0.0"
   },
-  "eslintIgnore": [
-    "dist",
-    "es",
-    "lib"
-  ],
-  "jest": {
-    "testRegex": "((/(tests|__tests__)((/|/[^_.\n][^/\n]*(/[^_.\n][^/\n]+)*/)[^_.\n][^/\n]*))|((/|/.*/)(([^_.\n][^/\n]*.(spec|test))|(spec|test)))).[jt]sx?$",
-    "testEnvironment": "node",
-    "verbose": true,
-    "testPathIgnorePatterns": [
-      "<rootDir>/dist/",
-      "<rootDir>/es/",
-      "<rootDir>/lib/"
-    ],
-    "transformIgnorePatterns": [
-      "\\.d\\.tsx?$"
-    ],
-    "setupFilesAfterEnv": [
-      "<rootDir>/tests/_setup.ts"
-    ]
-  },
-  "jestSonar": {
-    "reportPath": "node_modules/.tmp/reports",
-    "reportFile": "test-report.xml",
-    "indent": 4
-  },
-  "prettier": {
-    "singleQuote": true,
-    "trailingComma": "none"
-  }
+  "packageManager": "pnpm@10.22.0"
 }

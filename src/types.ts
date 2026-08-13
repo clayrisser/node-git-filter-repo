@@ -1,5 +1,5 @@
 /**
- * Copyright 2021 Silicon Hills LLC
+ * Copyright 2021-2026 Silicon Hills LLC
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,4 +21,28 @@ export interface HashMap<T = any> {
 export interface Options {
   pipe: boolean;
   preserveOrigin: boolean;
+  /** Override the python interpreter used to run git-filter-repo. */
+  python?: string;
+  /** Override the git-filter-repo script, defaulting to the vendored copy. */
+  script?: string;
 }
+
+/**
+ * Durations in seconds. Git stores timezone offsets as seconds east of UTC,
+ * which is also the unit the python side of the bridge uses.
+ */
+export enum Time {
+  Millisecond = 0.001,
+  Second = 1,
+  Minute = 60,
+  Hour = 3600,
+  Day = 86400,
+}
+
+/** Seconds since the unix epoch. */
+export type UnixTimestamp = number;
+
+/** Offset from UTC in seconds. */
+export type Timezone = number;
+
+export type DateArr = [UnixTimestamp, Timezone];
