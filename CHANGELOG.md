@@ -33,6 +33,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
   accumulated for the lifetime of the run.
 - `obj2dict` called `.decode()` on values that were already `str`, `int` or
   `dict`.
+- The python interpreter is resolved to an absolute path. filter-repo always
+  runs with `cwd` set to the repository being rewritten, and version-manager
+  shims (asdf, mise, pyenv) resolve their version from the current directory, so
+  a bare `python3` that works where the process started could exit 126 once it
+  was re-resolved inside the target repository.
 
 ### Changed
 

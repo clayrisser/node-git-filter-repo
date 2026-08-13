@@ -1,10 +1,19 @@
 import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolveFilterRepoScript, resolvePython, vendoredScriptPath } from "../../src/python";
 
 describe("runtime resolution", () => {
   it("finds a python 3 interpreter without installing anything", () => {
     expect(resolvePython()).toMatch(/python/);
+  });
+
+  // filter-repo runs with cwd set to the repository being rewritten, and
+  // version-manager shims resolve their version from the current directory.
+  it("resolves to an absolute path rather than a name on PATH", () => {
+    const interpreter = resolvePython();
+    expect(path.isAbsolute(interpreter)).toBe(true);
+    expect(fs.existsSync(interpreter)).toBe(true);
   });
 
   it("rejects an interpreter that cannot be executed", () => {

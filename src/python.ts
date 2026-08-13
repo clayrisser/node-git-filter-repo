@@ -40,10 +40,7 @@ let resolvedInterpreter: string | undefined;
  * version floor can run the vendored script without a package install.
  */
 export function resolvePython(override?: string): string {
-  if (override) {
-    assertPythonVersion(override);
-    return override;
-  }
+  if (override) return interrogate(override);
   if (resolvedInterpreter) return resolvedInterpreter;
   const candidates = [
     process.env.GIT_FILTER_REPO_PYTHON,
@@ -54,9 +51,8 @@ export function resolvePython(override?: string): string {
   const failures: string[] = [];
   for (const candidate of candidates) {
     try {
-      assertPythonVersion(candidate);
-      resolvedInterpreter = candidate;
-      return candidate;
+      resolvedInterpreter = interrogate(candidate);
+      return resolvedInterpreter;
     } catch (err) {
       failures.push(`  ${candidate}: ${(err as Error).message}`);
     }
@@ -71,23 +67,35 @@ export function resolvePython(override?: string): string {
   );
 }
 
-function assertPythonVersion(interpreter: string) {
+/**
+ * Check a candidate interpreter and return its absolute path.
+ *
+ * The absolute path matters: git-filter-repo always runs with `cwd` set to the
+ * repository being rewritten, and version-manager shims (asdf, mise, pyenv)
+ * resolve their version from the current directory. A bare `python3` that works
+ * where the node process started can exit 126 once it is re-resolved inside the
+ * target repository, so `sys.executable` is captured here instead.
+ */
+function interrogate(interpreter: string): string {
   let raw: string;
   try {
-    raw = execFileSync(interpreter, ["-c", 'import sys; print("%d.%d" % sys.version_info[:2])'], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    }).trim();
+    raw = execFileSync(
+      interpreter,
+      ["-c", 'import sys; print("%d.%d %s" % (*sys.version_info[:2], sys.executable))'],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ).trim();
   } catch (err) {
     throw new Error(`not executable (${(err as Error).message})`, {
       cause: err,
     });
   }
-  const [major, minor] = raw.split(".").map(Number);
+  const [version, executable] = raw.split(" ");
+  const [major, minor] = version.split(".").map(Number);
   const [minMajor, minMinor] = minimumPythonVersion;
   if (major < minMajor || (major === minMajor && minor < minMinor)) {
-    throw new Error(`version ${raw} is older than ${minMajor}.${minMinor}`);
+    throw new Error(`version ${version} is older than ${minMajor}.${minMinor}`);
   }
+  return executable || interpreter;
 }
 
 /**
