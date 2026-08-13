@@ -44,6 +44,7 @@
     "build": "tsc -p tsconfig.build.json",
     "format": "oxfmt .",
     "lint": "oxlint && oxfmt --check . && tsc -p tsconfig.json --noEmit",
+    "prepare": "tsc -p tsconfig.build.json",
     "test/integration": "vitest run --dir tests/integration --coverage --coverage.reporter=text --coverage.reporter=lcov",
     "test/unit": "vitest run --dir tests/unit --coverage --coverage.reporter=text --coverage.reporter=lcov"
   },
